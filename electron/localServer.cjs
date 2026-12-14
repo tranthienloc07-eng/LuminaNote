@@ -72,9 +72,22 @@ function listenOnPreferredPort(server, ports) {
   });
 }
 
-async function startLocalAppServer({ distDir, getCloudApiBaseUrl }) {
+function isLoopbackOrigin(originHeader, serverPort) {
+  if (!originHeader) return true;
+  try {
+    const parsed = new URL(originHeader);
+    const isLoopbackHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    const expectedPort = String(serverPort);
+    return parsed.protocol === 'http:' && isLoopbackHost && parsed.port === expectedPort;
+  } catch {
+    return false;
+  }
+}
+
+async function startLocalAppServer({ distDir, getCloudApiBaseUrl, onDesktopAuthComplete }) {
   const resolvedRoot = path.resolve(distDir);
   const indexHtmlPath = path.join(resolvedRoot, 'index.html');
+  let boundPort = 0;
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -84,6 +97,29 @@ async function startLocalAppServer({ distDir, getCloudApiBaseUrl }) {
 
       if (pathname === '/api/health') {
         return sendJson(res, 200, { ok: true, desktop: true });
+      }
+
+      if (pathname === '/api/desktop-auth/complete' && req.method === 'POST') {
+        if (!isLoopbackOrigin(req.headers.origin, boundPort)) {
+          return sendJson(res, 403, { error: 'Origin không hợp lệ.' });
+        }
+        if (typeof onDesktopAuthComplete !== 'function') {
+          return sendJson(res, 503, { error: 'Desktop auth bridge chưa sẵn sàng.' });
+        }
+        const bodyText = await readRequestBody(req, 64 * 1024);
+        let payload;
+        try {
+          payload = JSON.parse(bodyText || '{}');
+        } catch {
+          return sendJson(res, 400, { error: 'Dữ liệu JSON không hợp lệ.' });
+        }
+        const result = onDesktopAuthComplete(payload);
+        if (!result || !result.ok) {
+          return sendJson(res, result?.status || 400, {
+            error: result?.error || 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ.',
+          });
+        }
+        return sendJson(res, 200, { ok: true });
       }
 
       if (pathname.startsWith('/api/ai/') && req.method === 'POST') {
@@ -157,6 +193,7 @@ async function startLocalAppServer({ distDir, getCloudApiBaseUrl }) {
 
   const preferredPorts = [41739, 41740, 41741, 41742, 41743];
   const port = await listenOnPreferredPort(server, preferredPorts);
+  boundPort = port;
 
   return {
     port,

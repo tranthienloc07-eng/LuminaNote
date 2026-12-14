@@ -9,6 +9,7 @@ import {
   initializeAuth,
   onAuthStateChanged,
   setPersistence,
+  signInWithCredential,
   signInWithPopup,
   signOut,
   type Auth,
@@ -28,6 +29,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 const configWithDb = firebaseConfig as typeof firebaseConfig & { firestoreDatabaseId?: string };
 const DATABASE_ID = configWithDb.firestoreDatabaseId || 'ai-studio-ebd4be8f-973d-469a-bf23-2aa60d3de6a4';
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId || '';
 export const FIRESTORE_SAFE_MODE_KEY = 'luminanote_firestore_safe_mode';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -188,6 +190,7 @@ export function initAuthObserver(
 export async function signInWithGoogleWorkspace(keepSignedIn = true): Promise<{
   user: User;
   accessToken: string | null;
+  idToken: string | null;
 }> {
   isSigningIn = true;
   try {
@@ -195,6 +198,34 @@ export async function signInWithGoogleWorkspace(keepSignedIn = true): Promise<{
     const result = await signInWithPopup(auth, googleProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     cachedWorkspaceToken = credential?.accessToken ?? null;
+    return {
+      user: result.user,
+      accessToken: cachedWorkspaceToken,
+      idToken: credential?.idToken ?? null,
+    };
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function signInWithDesktopTokens(params: {
+  idToken?: string | null;
+  accessToken?: string | null;
+  keepSignedIn?: boolean;
+}): Promise<{
+  user: User;
+  accessToken: string | null;
+}> {
+  const { idToken = null, accessToken = null, keepSignedIn = true } = params;
+  if (!idToken && !accessToken) {
+    throw new Error('Thiếu mã xác thực Google từ trình duyệt.');
+  }
+  isSigningIn = true;
+  try {
+    await applyAuthPersistence(keepSignedIn);
+    const credential = GoogleAuthProvider.credential(idToken, accessToken);
+    const result = await signInWithCredential(auth, credential);
+    cachedWorkspaceToken = accessToken;
     return {
       user: result.user,
       accessToken: cachedWorkspaceToken,

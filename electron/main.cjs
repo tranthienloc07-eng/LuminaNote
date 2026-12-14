@@ -8,9 +8,13 @@ const {
   shell,
   Tray,
 } = require('electron');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { startLocalAppServer } = require('./localServer.cjs');
+
+const DESKTOP_AUTH_TTL_MS = 5 * 60 * 1000;
+const pendingAuthSessions = new Map();
 
 const DEFAULT_CLOUD_API_BASE_URL =
   'https://ais-pre-zhjeyf3ryechgdmp3gri5o-958812374065.asia-southeast1.run.app';
@@ -313,6 +317,70 @@ if (!gotSingleInstanceLock) {
     showAndFocusWindow();
   });
 
+  function clearAllPendingAuthSessions() {
+    for (const entry of pendingAuthSessions.values()) {
+      clearTimeout(entry.timer);
+    }
+    pendingAuthSessions.clear();
+  }
+
+  function handleDesktopAuthComplete(payload) {
+    if (!payload || typeof payload !== 'object') {
+      return { ok: false, status: 400, error: 'Dữ liệu xác thực không hợp lệ.' };
+    }
+    const nonce = typeof payload.nonce === 'string' ? payload.nonce.trim() : '';
+    if (!nonce || nonce.length > 128 || !pendingAuthSessions.has(nonce)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng bấm đăng nhập lại trong LuminaNote.',
+      };
+    }
+
+    const sessionEntry = pendingAuthSessions.get(nonce);
+    clearTimeout(sessionEntry.timer);
+    pendingAuthSessions.delete(nonce);
+
+    const errorCode = typeof payload.errorCode === 'string' ? payload.errorCode.trim().slice(0, 120) : '';
+    const errorMessage =
+      typeof payload.errorMessage === 'string' ? payload.errorMessage.trim().slice(0, 500) : '';
+
+    if (errorCode || errorMessage) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('desktop:auth-failed', {
+          nonce,
+          errorCode,
+          errorMessage,
+        });
+      }
+      return { ok: true };
+    }
+
+    const idToken =
+      typeof payload.idToken === 'string' && payload.idToken.length <= 16384
+        ? payload.idToken
+        : null;
+    const accessToken =
+      typeof payload.accessToken === 'string' && payload.accessToken.length <= 16384
+        ? payload.accessToken
+        : null;
+
+    if (!idToken && !accessToken) {
+      return { ok: false, status: 400, error: 'Thiếu mã xác thực Google.' };
+    }
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop:auth-completed', {
+        nonce,
+        idToken,
+        accessToken,
+      });
+      showAndFocusWindow();
+    }
+
+    return { ok: true };
+  }
+
   app.whenReady().then(async () => {
     app.setAppUserModelId('com.luminanote.desktop');
     desktopConfig = loadDesktopConfig();
@@ -320,6 +388,7 @@ if (!gotSingleInstanceLock) {
     localServer = await startLocalAppServer({
       distDir: getDistDir(),
       getCloudApiBaseUrl: () => desktopConfig.cloudApiBaseUrl,
+      onDesktopAuthComplete: handleDesktopAuthComplete,
     });
 
     ipcMain.handle('desktop:get-state', () => getDesktopStatePayload());
@@ -332,6 +401,43 @@ if (!gotSingleInstanceLock) {
     ipcMain.handle('desktop:set-cloud-api-base-url', (_e, url) =>
       applyCloudApiBaseUrl(url)
     );
+    ipcMain.handle('desktop:start-external-sign-in', async () => {
+      if (!localServer) {
+        throw new Error('Máy chủ cục bộ chưa sẵn sàng.');
+      }
+      clearAllPendingAuthSessions();
+      const nonce = crypto.randomBytes(24).toString('hex');
+      const timer = setTimeout(() => {
+        pendingAuthSessions.delete(nonce);
+      }, DESKTOP_AUTH_TTL_MS);
+      pendingAuthSessions.set(nonce, { createdAtMs: Date.now(), timer });
+
+      const authUrl = `${localServer.origin}/?desktopAuth=1&nonce=${encodeURIComponent(nonce)}`;
+      await shell.openExternal(authUrl);
+      return { started: true, nonce };
+    });
+    ipcMain.handle('desktop:cancel-external-sign-in', (_e, nonce) => {
+      if (typeof nonce === 'string' && pendingAuthSessions.has(nonce)) {
+        clearTimeout(pendingAuthSessions.get(nonce).timer);
+        pendingAuthSessions.delete(nonce);
+      } else {
+        clearAllPendingAuthSessions();
+      }
+      return { cancelled: true };
+    });
+    ipcMain.handle('desktop:open-external-url', async (_e, rawUrl) => {
+      if (typeof rawUrl !== 'string') return false;
+      try {
+        const parsed = new URL(rawUrl.trim());
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+          return false;
+        }
+        await shell.openExternal(parsed.toString());
+        return true;
+      } catch {
+        return false;
+      }
+    });
 
     const startHidden = process.argv.includes('--hidden');
     createTray();
@@ -348,6 +454,7 @@ if (!gotSingleInstanceLock) {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    clearAllPendingAuthSessions();
     if (localServer) {
       void localServer.close();
       localServer = null;

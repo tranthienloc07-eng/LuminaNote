@@ -3,18 +3,23 @@ import type { User } from 'firebase/auth';
 import {
   Bell,
   Calendar,
+  Copy,
+  ExternalLink,
   Flag,
   Layers,
   LogOut,
   NotebookPen,
   Plus,
   Settings,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   applyAuthPersistence,
+  FIREBASE_PROJECT_ID,
   FIRESTORE_SAFE_MODE_KEY,
   initAuthObserver,
   logoutWorkspace,
+  signInWithDesktopTokens,
   signInWithGoogleWorkspace,
 } from './lib/firebase';
 import {
@@ -82,13 +87,23 @@ import {
   sanitizeWorkspaceDisplayCache,
   type AuthSessionHint,
 } from './utils/authSessionLogic';
-import { getElectronDesktopBridge } from './utils/desktopBridge';
+import {
+  buildFirebaseAuthorizedDomainsUrl,
+  formatFirebaseAuthErrorMessage,
+  getElectronDesktopBridge,
+  isElectronDesktopApp,
+  isUnauthorizedDomainError,
+  parseDesktopAuthQuery,
+} from './utils/desktopBridge';
 import { ConfirmationModal } from './components/ConfirmationModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { NotesView } from './components/NotesView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { QuickCaptureBar } from './components/QuickCaptureBar';
 
+const DesktopAuthBridge = lazy(() =>
+  import('./components/DesktopAuthBridge').then((m) => ({ default: m.DesktopAuthBridge }))
+);
 const CalendarView = lazy(() =>
   import('./components/CalendarView').then((m) => ({ default: m.CalendarView }))
 );
@@ -215,6 +230,26 @@ function TabFallback() {
 }
 
 export default function App() {
+  const desktopAuthQuery = useMemo(
+    () =>
+      typeof window !== 'undefined' && !isElectronDesktopApp()
+        ? parseDesktopAuthQuery(window.location.search)
+        : { isDesktopAuthBridge: false, nonce: '' },
+    []
+  );
+
+  if (desktopAuthQuery.isDesktopAuthBridge) {
+    return (
+      <Suspense fallback={<TabFallback />}>
+        <DesktopAuthBridge nonce={desktopAuthQuery.nonce} />
+      </Suspense>
+    );
+  }
+
+  return <WorkspaceApp />;
+}
+
+function WorkspaceApp() {
   const [activeTab, setActiveTab] = useState<AppTab>('notes');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -231,6 +266,10 @@ export default function App() {
   const [sessionHint, setSessionHint] = useState<AuthSessionHint | null>(initialSessionHint);
   const [workspaceToken, setWorkspaceToken] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
+  const [awaitingBrowserSignIn, setAwaitingBrowserSignIn] = useState(false);
+  const [needsLocalhostDomainSetup, setNeedsLocalhostDomainSetup] = useState(false);
+  const [copiedLocalhost, setCopiedLocalhost] = useState(false);
+  const activeDesktopNonceRef = useRef<string | null>(null);
 
   // Local fallback store when unauthenticated
   const [localStore, setLocalStore] = useState<LocalWorkspaceStore>(() => loadLocalStore());
@@ -336,7 +375,7 @@ export default function App() {
     keepSignedInRef.current = appSettings.keepSignedIn;
   }, [appSettings.keepSignedIn]);
 
-  // Sync native Electron desktop state (Windows Login Item & tray toggles)
+  // Sync native Electron desktop state + external Chrome/Edge sign-in completion
   useEffect(() => {
     const bridge = getElectronDesktopBridge();
     if (!bridge) return;
@@ -349,7 +388,7 @@ export default function App() {
           : { ...prev, startWithWindowsEnabled: state.launchAtLogin }
       );
     });
-    const unsub = bridge.onDesktopStateChange((state) => {
+    const unsubState = bridge.onDesktopStateChange((state) => {
       if (!active) return;
       setAppSettings((prev) =>
         prev.startWithWindowsEnabled === state.launchAtLogin
@@ -357,9 +396,58 @@ export default function App() {
           : { ...prev, startWithWindowsEnabled: state.launchAtLogin }
       );
     });
+
+    const unsubAuthOk = bridge.onDesktopAuthCompleted
+      ? bridge.onDesktopAuthCompleted((payload) => {
+          if (!active) return;
+          activeDesktopNonceRef.current = null;
+          setAwaitingBrowserSignIn(false);
+          setNeedsLocalhostDomainSetup(false);
+          setLoggingIn(true);
+          void signInWithDesktopTokens({
+            idToken: payload.idToken,
+            accessToken: payload.accessToken,
+            keepSignedIn: keepSignedInRef.current,
+          })
+            .then((res) => {
+              if (!active) return;
+              setUser(res.user);
+              setWorkspaceToken(res.accessToken);
+              setStatusNotice('Đã đăng nhập Google thành công trên LuminaNote Desktop.');
+            })
+            .catch((err) => {
+              if (!active) return;
+              if (isUnauthorizedDomainError(err)) {
+                setNeedsLocalhostDomainSetup(true);
+              }
+              setStatusNotice(formatFirebaseAuthErrorMessage(err));
+            })
+            .finally(() => {
+              if (active) setLoggingIn(false);
+            });
+        })
+      : () => {};
+
+    const unsubAuthErr = bridge.onDesktopAuthFailed
+      ? bridge.onDesktopAuthFailed((payload) => {
+          if (!active) return;
+          activeDesktopNonceRef.current = null;
+          setAwaitingBrowserSignIn(false);
+          setLoggingIn(false);
+          if (payload.errorCode === 'auth/unauthorized-domain') {
+            setNeedsLocalhostDomainSetup(true);
+          }
+          setStatusNotice(
+            payload.errorMessage || 'Đăng nhập Google trên trình duyệt chưa hoàn tất.'
+          );
+        })
+      : () => {};
+
     return () => {
       active = false;
-      unsub();
+      unsubState();
+      unsubAuthOk();
+      unsubAuthErr();
     };
   }, []);
 
@@ -568,20 +656,67 @@ export default function App() {
   }, [user, workspaceToken, defaultTaskListId, googleCalendarEvents, googleTasks]);
 
   const handleGoogleSignIn = async () => {
-    setLoggingIn(true);
+    const bridge = getElectronDesktopBridge();
     setStatusNotice(null);
+    setNeedsLocalhostDomainSetup(false);
+
+    if (bridge?.startExternalSignIn) {
+      setLoggingIn(true);
+      setAwaitingBrowserSignIn(true);
+      try {
+        const started = await bridge.startExternalSignIn();
+        activeDesktopNonceRef.current = started.nonce;
+      } catch (err) {
+        setAwaitingBrowserSignIn(false);
+        setLoggingIn(false);
+        setStatusNotice(formatFirebaseAuthErrorMessage(err));
+      }
+      return;
+    }
+
+    setLoggingIn(true);
     try {
       const result = await signInWithGoogleWorkspace(appSettings.keepSignedIn);
       setUser(result.user);
       setWorkspaceToken(result.accessToken);
     } catch (err) {
-      setStatusNotice(
-        err instanceof Error
-          ? err.message
-          : 'Đăng nhập Google chưa hoàn tất. Vui lòng thử lại.'
-      );
+      if (isUnauthorizedDomainError(err)) {
+        setNeedsLocalhostDomainSetup(true);
+      }
+      setStatusNotice(formatFirebaseAuthErrorMessage(err));
     } finally {
       setLoggingIn(false);
+    }
+  };
+
+  const handleCancelExternalSignIn = () => {
+    const bridge = getElectronDesktopBridge();
+    if (bridge?.cancelExternalSignIn) {
+      void bridge.cancelExternalSignIn(activeDesktopNonceRef.current || undefined);
+    }
+    activeDesktopNonceRef.current = null;
+    setAwaitingBrowserSignIn(false);
+    setLoggingIn(false);
+  };
+
+  const handleCopyLocalhost = async () => {
+    try {
+      await navigator.clipboard.writeText('localhost');
+      setCopiedLocalhost(true);
+      window.setTimeout(() => setCopiedLocalhost(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  const handleOpenFirebaseConsole = () => {
+    const url = buildFirebaseAuthorizedDomainsUrl(FIREBASE_PROJECT_ID);
+    if (!url) return;
+    const bridge = getElectronDesktopBridge();
+    if (bridge?.openExternalUrl) {
+      void bridge.openExternalUrl(url);
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -1406,6 +1541,87 @@ export default function App() {
         {/* Main Viewport */}
         <main className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-6 py-5 space-y-5">
           <OfflineIndicator />
+          {awaitingBrowserSignIn && (
+            <div className="glass-panel rounded-2xl px-4 py-3.5 border border-cyan-400/30 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-xs sm:text-sm font-medium text-cyan-100">
+                  Đang mở trình duyệt Chrome/Edge để đăng nhập Google...
+                </p>
+                <p className="text-xs text-slate-400">
+                  Hãy chọn tài khoản Google trên tab trình duyệt vừa mở để tự động quay lại LuminaNote.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleGoogleSignIn()}
+                  className="px-3.5 py-2 min-h-[38px] rounded-xl bg-cyan-400/15 hover:bg-cyan-400/25 border border-cyan-400/30 text-cyan-200 text-xs font-medium transition-colors whitespace-nowrap"
+                >
+                  Mở lại trình duyệt
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelExternalSignIn}
+                  className="px-3.5 py-2 min-h-[38px] rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition-colors whitespace-nowrap"
+                >
+                  Hủy
+                </button>
+              </div>
+            </div>
+          )}
+
+          {needsLocalhostDomainSetup && (
+            <div className="glass-panel rounded-2xl px-4 py-4 border border-amber-400/35 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="text-xs sm:text-sm font-semibold text-amber-200">
+                      Cần thêm localhost vào Firebase Authorized Domains (chỉ làm 1 lần)
+                    </p>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Mở Firebase Console → mục <strong className="text-slate-100">Authorized domains</strong> → bấm{' '}
+                      <strong className="text-slate-100">Add domain</strong> → nhập{' '}
+                      <code className="font-mono-tabular text-cyan-200">localhost</code> và bấm Save, sau đó thử đăng nhập lại.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNeedsLocalhostDomainSetup(false)}
+                  className="text-xs text-slate-400 hover:text-white shrink-0 font-medium"
+                >
+                  Đóng
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyLocalhost()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-white/5 hover:bg-white/10 text-slate-100 text-xs font-medium transition-colors whitespace-nowrap"
+                >
+                  <Copy className="w-3.5 h-3.5 text-cyan-300" />
+                  {copiedLocalhost ? 'Đã chép localhost' : 'Sao chép localhost'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenFirebaseConsole}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Mở Firebase Console
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleGoogleSignIn()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-200 text-xs font-medium transition-colors whitespace-nowrap"
+                >
+                  Thử đăng nhập lại
+                </button>
+              </div>
+            </div>
+          )}
+
           {(cloudError || statusNotice) && (
             <div
               role="status"
