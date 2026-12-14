@@ -1,0 +1,56 @@
+name: Build Windows Desktop (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    name: Build LuminaNote Windows Installer (.exe)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install web dependencies
+        run: npm install
+
+      - name: Build LuminaNote web bundle
+        run: npm run build
+
+      - name: Install Electron packager dependencies
+        run: npm --prefix electron install
+
+      - name: Build Windows Installer & Portable (.exe)
+        run: npm --prefix electron run dist:win
+
+      - name: Upload Windows .exe installers as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuminaNote-Windows-x64
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release/LuminaNote-*.exe

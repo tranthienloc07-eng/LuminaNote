@@ -1,0 +1,179 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user workspace preferences and notification defaults",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "notifyLeadMinutes": {
+          "type": "integer"
+        },
+        "browserNotificationsEnabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "notifyLeadMinutes", "browserNotificationsEnabled", "createdAt", "updatedAt"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "Quick note, idea, ongoing work item, or upcoming planned note",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["idea", "in_progress", "upcoming", "done"]
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 10 short topic tags"
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"]
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "aiSummary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "aiSuggestions": {
+          "type": "array",
+          "description": "Up to 8 AI-generated smart suggestions"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "content", "stage", "category", "tags", "priority", "pinned", "createdAt", "updatedAt"]
+    },
+    "WorkspaceEvent": {
+      "title": "WorkspaceEvent",
+      "description": "Scheduled calendar event, early deadline milestone, or task with lead-time alerts",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "startAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "dueAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["deadline", "event", "milestone", "task"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "urgent"]
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "notifyBeforeMinutes": {
+          "type": "integer"
+        },
+        "linkedNoteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "googleCalendarEventId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "googleTaskId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "description", "startAt", "dueAt", "eventType", "priority", "completed", "notifyBeforeMinutes", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and reminder settings"
+    },
+    "/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "User notes, ideas, work-in-progress items, and upcoming planned notes"
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEvent" },
+      "description": "Calendar events, early deadlines, and reminder targets"
+    }
+  }
+}

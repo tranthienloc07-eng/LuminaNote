@@ -1,0 +1,180 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    match /users/{userId} {
+      function isValidUserProfile(data) {
+        return data.keys().hasAll([
+            'uid', 'email', 'displayName', 'notifyLeadMinutes',
+            'browserNotificationsEnabled', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'uid', 'email', 'displayName', 'notifyLeadMinutes',
+            'browserNotificationsEnabled', 'createdAt', 'updatedAt'
+          ])
+          && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+          && data.email is string && data.email.size() <= 254
+          && data.displayName is string && data.displayName.size() <= 100
+          && data.notifyLeadMinutes is int && data.notifyLeadMinutes >= 5 && data.notifyLeadMinutes <= 10080
+          && data.browserNotificationsEnabled is bool
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if request.auth != null && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'email', 'displayName', 'notifyLeadMinutes',
+          'browserNotificationsEnabled', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /notes/{noteId} {
+      function isValidNote(data) {
+        return data.keys().hasAll([
+            'ownerId', 'title', 'content', 'stage', 'category',
+            'tags', 'priority', 'pinned', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'ownerId', 'title', 'content', 'stage', 'category',
+            'tags', 'priority', 'dueDate', 'aiSummary', 'aiSuggestions',
+            'pinned', 'createdAt', 'updatedAt'
+          ])
+          && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+          && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+          && data.content is string && data.content.size() <= 10000
+          && data.stage in ['idea', 'in_progress', 'upcoming', 'done']
+          && data.category is string && data.category.size() <= 60
+          && data.tags is list && data.tags.size() <= 10
+          && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
+          && data.priority in ['low', 'medium', 'high', 'urgent']
+          && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 40))
+          && (!('aiSummary' in data) || (data.aiSummary is string && data.aiSummary.size() <= 2000))
+          && (!('aiSuggestions' in data) || (
+            data.aiSuggestions is list && data.aiSuggestions.size() <= 8
+            && (data.aiSuggestions.size() == 0 || (data.aiSuggestions[0] is string && data.aiSuggestions[0].size() <= 300))
+          ))
+          && data.pinned is bool
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if request.auth != null && isValidId(noteId) && resource.data.ownerId == request.auth.uid;
+      allow list: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(noteId)
+        && isValidNote(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(noteId)
+        && resource.data.ownerId == request.auth.uid
+        && isValidNote(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'content', 'stage', 'category', 'tags',
+            'priority', 'dueDate', 'pinned', 'updatedAt'
+          ]) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'aiSummary', 'aiSuggestions', 'updatedAt'
+          ]) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'stage', 'updatedAt'
+          ]) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'pinned', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(noteId) && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /events/{eventId} {
+      function isValidWorkspaceEvent(data) {
+        return data.keys().hasAll([
+            'ownerId', 'title', 'description', 'startAt', 'dueAt',
+            'eventType', 'priority', 'completed', 'notifyBeforeMinutes',
+            'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'ownerId', 'title', 'description', 'startAt', 'dueAt',
+            'eventType', 'priority', 'completed', 'notifyBeforeMinutes',
+            'linkedNoteId', 'googleCalendarEventId', 'googleTaskId',
+            'createdAt', 'updatedAt'
+          ])
+          && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+          && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+          && data.description is string && data.description.size() <= 2000
+          && data.startAt is string && data.startAt.size() >= 1 && data.startAt.size() <= 40
+          && data.dueAt is string && data.dueAt.size() >= 1 && data.dueAt.size() <= 40
+          && data.eventType in ['deadline', 'event', 'milestone', 'task']
+          && data.priority in ['low', 'medium', 'high', 'urgent']
+          && data.completed is bool
+          && data.notifyBeforeMinutes is int && data.notifyBeforeMinutes >= 5 && data.notifyBeforeMinutes <= 10080
+          && (!('linkedNoteId' in data) || (data.linkedNoteId is string && data.linkedNoteId.size() <= 128))
+          && (!('googleCalendarEventId' in data) || (data.googleCalendarEventId is string && data.googleCalendarEventId.size() <= 256))
+          && (!('googleTaskId' in data) || (data.googleTaskId is string && data.googleTaskId.size() <= 256))
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if request.auth != null && isValidId(eventId) && resource.data.ownerId == request.auth.uid;
+      allow list: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidWorkspaceEvent(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(eventId)
+        && resource.data.ownerId == request.auth.uid
+        && isValidWorkspaceEvent(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'description', 'startAt', 'dueAt', 'eventType',
+            'priority', 'completed', 'notifyBeforeMinutes', 'linkedNoteId',
+            'googleCalendarEventId', 'googleTaskId', 'updatedAt'
+          ]) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'completed', 'updatedAt'
+          ]) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'googleCalendarEventId', 'googleTaskId', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(eventId) && resource.data.ownerId == request.auth.uid;
+    }
+  }
+}

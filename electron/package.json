@@ -1,0 +1,62 @@
+{
+  "name": "luminanote-desktop",
+  "version": "1.0.0",
+  "description": "LuminaNote — Ứng dụng Desktop ghi chú, quy trình, lịch trình & nhắc hạn thông minh cho Windows",
+  "author": "LuminaNote",
+  "license": "MIT",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "prepare-assets": "node prepare-assets.mjs",
+    "dist:win": "npm run prepare-assets && electron-builder --win --x64",
+    "dist:win-dir": "npm run prepare-assets && electron-builder --win --dir"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.luminanote.desktop",
+    "productName": "LuminaNote",
+    "copyright": "Copyright © 2026 LuminaNote",
+    "asar": true,
+    "directories": {
+      "output": "../release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "localServer.cjs",
+      "app-dist/**/*",
+      "build-assets/**/*"
+    ],
+    "win": {
+      "icon": "build-assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "LuminaNote-${target}-${version}-win-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "LuminaNote",
+      "installerIcon": "build-assets/icon.ico",
+      "uninstallerIcon": "build-assets/icon.ico",
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "LuminaNote-Portable-${version}-win-x64.${ext}"
+    }
+  }
+}
