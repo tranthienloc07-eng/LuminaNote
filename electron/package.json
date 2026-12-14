@@ -8,8 +8,8 @@
   "scripts": {
     "start": "electron .",
     "prepare-assets": "node prepare-assets.mjs",
-    "dist:win": "npm run prepare-assets && electron-builder --win --x64",
-    "dist:win-dir": "npm run prepare-assets && electron-builder --win --dir"
+    "dist:win": "npm run prepare-assets && electron-builder --win --x64 --publish never",
+    "dist:win-dir": "npm run prepare-assets && electron-builder --win --dir --publish never"
   },
   "devDependencies": {
     "electron": "^35.1.5",
@@ -32,6 +32,7 @@
     ],
     "win": {
       "icon": "build-assets/icon.ico",
+      "forceCodeSigning": false,
       "target": [
         {
           "target": "nsis",
@@ -41,10 +42,10 @@
           "target": "portable",
           "arch": ["x64"]
         }
-      ],
-      "artifactName": "LuminaNote-${target}-${version}-win-x64.${ext}"
+      ]
     },
     "nsis": {
+      "artifactName": "LuminaNote-Setup-${version}-win-x64.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
