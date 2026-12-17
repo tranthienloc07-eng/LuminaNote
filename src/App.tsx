@@ -13,6 +13,7 @@ import {
   Settings,
   ShieldAlert,
 } from 'lucide-react';
+import { GlassButton, GlassCard, GlassLens } from './components/liquid-glass';
 import {
   applyAuthPersistence,
   FIREBASE_PROJECT_ID,
@@ -1421,14 +1422,16 @@ function WorkspaceApp() {
                 </div>
               </div>
 
-              <button
-                type="button"
+              <GlassButton
+                material="clear"
+                size="md"
+                icon={<LogOut className="w-3.5 h-3.5" />}
+                iconPosition="start"
                 onClick={handleLogout}
-                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition-colors"
+                className="w-full min-h-[40px] rounded-xl text-slate-200 text-xs font-medium"
               >
-                <LogOut className="w-3.5 h-3.5" />
                 Đăng xuất
-              </button>
+              </GlassButton>
             </div>
           ) : !authReady && sessionHint ? (
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1475,66 +1478,75 @@ function WorkspaceApp() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
+            <GlassButton
+              material="clear"
+              size="md"
+              tint={0.55}
+              icon={<Bell className="w-4 h-4 text-cyan-300" />}
+              iconPosition="start"
               onClick={() => setNotifOpen(true)}
               aria-label={`Thông báo nhắc hạn (${dueAlerts.length})`}
-              className="relative min-w-[44px] min-h-[44px] px-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              className="min-w-[44px] min-h-[44px] !px-3.5 rounded-xl text-slate-100 hover:text-white"
             >
-              <Bell className="w-4 h-4 text-cyan-300" />
               <span className="hidden sm:inline text-xs font-medium">Thông báo</span>
               {dueAlerts.length > 0 && (
-                <span className="font-mono-tabular text-xs font-semibold text-amber-300">
+                <span className="font-mono-tabular text-xs font-semibold text-amber-300 ml-1">
                   {dueAlerts.length}
                 </span>
               )}
-            </button>
+            </GlassButton>
 
             <div className="lg:hidden">
               {!user && !(!authReady && sessionHint) ? (
-                <button
-                  type="button"
+                <GlassButton
+                  material="tinted"
+                  size="md"
                   onClick={handleGoogleSignIn}
                   disabled={loggingIn}
-                  className="px-3 py-2 min-h-[40px] rounded-xl bg-white/95 text-slate-900 text-xs font-semibold whitespace-nowrap shrink-0"
+                  className="min-h-[40px] !px-3 rounded-xl bg-white/95 hover:bg-white text-slate-900 text-xs font-semibold"
                 >
                   Google
-                </button>
+                </GlassButton>
               ) : user ? (
-                <button
-                  type="button"
+                <GlassButton
+                  material="clear"
+                  size="md"
+                  tint={0.55}
+                  icon={<LogOut className="w-4 h-4" />}
+                  iconPosition="start"
                   onClick={handleLogout}
                   aria-label="Đăng xuất"
-                  className="min-w-[40px] min-h-[40px] rounded-xl bg-white/5 text-slate-300 flex items-center justify-center"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
+                  className="min-w-[40px] min-h-[40px] !px-0 !gap-0 rounded-xl text-slate-200"
+                />
               ) : null}
             </div>
 
-            <button
-              type="button"
+            <GlassButton
+              material="tinted"
+              size="md"
+              icon={<Plus className="w-4 h-4" />}
+              iconPosition="start"
               onClick={() => {
                 setEditingNote(null);
                 setEditorOpen(true);
               }}
               aria-label="Tạo ghi chú mới"
-              className="sm:hidden min-w-[44px] min-h-[44px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 flex items-center justify-center transition-colors shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
+              className="sm:hidden min-w-[44px] min-h-[44px] !px-0 !gap-0 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-lg shadow-cyan-500/20"
+            />
 
-            <button
-              type="button"
+            <GlassButton
+              material="tinted"
+              size="md"
+              icon={<Plus className="w-4 h-4" />}
+              iconPosition="start"
               onClick={() => {
                 setEditingNote(null);
                 setEditorOpen(true);
               }}
-              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 min-h-[44px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex min-h-[44px] px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm shadow-lg shadow-cyan-500/20"
             >
-              <Plus className="w-4 h-4" />
               Ghi chú mới
-            </button>
+            </GlassButton>
           </div>
         </header>
 
@@ -1816,28 +1828,59 @@ function WorkspaceApp() {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Tab Bar (60px height — keeps total sticky height <= 15% of viewport) */}
+      {/* Mobile Fixed Bottom Tab Bar (Liquid Glass dock with travelling GlassLens highlight) */}
       <nav
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] glass-shell border-t border-white/[0.09] grid grid-cols-5 items-center px-1"
+        className="lg:hidden fixed bottom-2 inset-x-2 z-40 h-[62px]"
         aria-label="Điều hướng di động"
       >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center min-h-[44px] gap-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                active ? 'text-cyan-300' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+        <GlassCard
+          material="clear"
+          tint={0.76}
+          blur={5}
+          specularSweep={false}
+          optics={{
+            dark: {
+              tintColor: '#091022',
+              borderColor: '#67e8f9',
+              borderAlpha: 0.24,
+              outlineAlpha: 0.25,
+            },
+          }}
+          className="h-full w-full rounded-2xl p-1"
+        >
+          <div
+            role="tablist"
+            aria-label="Điều hướng di động"
+            className="relative isolate h-full w-full grid grid-cols-5 items-center"
+          >
+            <GlassLens value={activeTab} />
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(item.id)}
+                  className={`relative flex flex-col items-center justify-center h-full min-h-[44px] gap-0.5 rounded-xl text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    active ? 'text-cyan-200 font-semibold' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      data-glass-highlight=""
+                      className="absolute inset-0.5 rounded-xl bg-cyan-400/20 border border-cyan-400/35 [[data-glass-moving]_&]:opacity-0"
+                    />
+                  )}
+                  <Icon className="relative z-20 w-5 h-5" />
+                  <span className="relative z-20">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </GlassCard>
       </nav>
 
       {/* Note Editor & AI Drawer */}

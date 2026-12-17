@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus, Sparkles, Tag, FolderOpen } from 'lucide-react';
 import type { PriorityLevel, WorkflowStage } from '../types';
 import { parseTagsInput, WORKFLOW_STAGE_META } from '../utils/workspaceLogic';
+import { GlassButton, GlassCard, GlassInput } from './liquid-glass';
 
 interface QuickCaptureBarProps {
   existingCategories: string[];
@@ -59,47 +60,75 @@ export function QuickCaptureBar({ existingCategories, onQuickSave }: QuickCaptur
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="glass-panel-elevated rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg shadow-slate-950/50"
+    <GlassCard
+      material="clear"
+      tint={0.72}
+      blur={4}
+      optics={{
+        dark: {
+          tintColor: '#0c152b',
+          borderColor: '#67e8f9',
+          borderAlpha: 0.24,
+          outlineAlpha: 0.2,
+        },
+      }}
+      className="rounded-2xl p-4 sm:p-5 shadow-lg shadow-slate-950/50"
     >
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="flex-1">
-          <label htmlFor="quick-note-title" className="sr-only">
-            Ghi chú nhanh hoặc ý tưởng mới
-          </label>
-          <input
-            id="quick-note-title"
-            type="text"
-            value={title}
-            onFocus={() => setExpanded(true)}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              if (errorMsg) setErrorMsg('');
-            }}
-            placeholder="Ghi chú nhanh ý tưởng, việc dang dở hoặc kế hoạch sắp tới..."
-            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-950/60 border border-white/10 text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/40"
-          />
-        </div>
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <label htmlFor="quick-note-title" className="sr-only">
+              Ghi chú nhanh hoặc ý tưởng mới
+            </label>
+            <GlassInput
+              id="quick-note-title"
+              type="text"
+              size="lg"
+              value={title}
+              onFocus={() => setExpanded(true)}
+              onValueChange={(next) => {
+                setTitle(next);
+                if (errorMsg) setErrorMsg('');
+              }}
+              clearLabel="Xóa nội dung nhập nhanh"
+              placeholder="Ghi chú nhanh ý tưởng, việc dang dở hoặc kế hoạch sắp tới..."
+              optics={{
+                dark: {
+                  tintColor: '#070d1c',
+                  tint: 0.78,
+                  borderColor: '#67e8f9',
+                  borderAlpha: 0.25,
+                  outlineAlpha: 0.22,
+                },
+              }}
+              className="w-full min-h-[44px]"
+              inputClassName="sm:text-sm text-slate-100 placeholder:text-slate-400"
+            />
+          </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setExpanded((prev) => !prev)}
-            className="px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition-colors whitespace-nowrap"
-          >
-            {expanded ? 'Thu gọn' : 'Chi tiết & Thẻ'}
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap disabled:opacity-60"
-          >
-            <Plus className="w-4 h-4" />
-            {saving ? 'Đang lưu...' : 'Lưu nhanh'}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <GlassButton
+              material="clear"
+              size="md"
+              tint={0.55}
+              onClick={() => setExpanded((prev) => !prev)}
+              className="min-h-[44px] !px-3.5 rounded-xl text-slate-200 text-xs font-medium"
+            >
+              {expanded ? 'Thu gọn' : 'Chi tiết & Thẻ'}
+            </GlassButton>
+            <GlassButton
+              type="submit"
+              material="tinted"
+              size="md"
+              disabled={saving}
+              icon={<Plus className="w-4 h-4" />}
+              iconPosition="start"
+              className="min-h-[44px] !px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm shadow-lg shadow-cyan-500/20"
+            >
+              {saving ? 'Đang lưu...' : 'Lưu nhanh'}
+            </GlassButton>
+          </div>
         </div>
-      </div>
 
       {errorMsg && (
         <p role="alert" className="text-xs text-rose-300 font-medium px-1">
@@ -206,6 +235,7 @@ export function QuickCaptureBar({ existingCategories, onQuickSave }: QuickCaptur
           </div>
         </div>
       )}
-    </form>
+      </form>
+    </GlassCard>
   );
 }
